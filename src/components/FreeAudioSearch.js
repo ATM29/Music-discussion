@@ -13,7 +13,7 @@ import { Music, Play, X, Search, Check } from './Icons';
  */
 export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) {
   const [q, setQ] = useState(initialQuery);
-  const [source, setSource] = useState('audius');
+  const [source, setSource] = useState('itunes');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
@@ -67,8 +67,9 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
         <div className="px-5 pt-3">
           <div className="flex gap-1 rounded-lg bg-black/30 p-1">
             {[
-              ['audius', 'Audius', 'indie, electronic, mixes'],
-              ['archive', 'Archive', 'jazz, classical, live sets, world'],
+              ['itunes', 'Store previews', '30 s · strongest Arabic coverage'],
+              ['archive', 'Archive', 'full length · Arabic, jazz, live'],
+              ['audius', 'Audius', 'full length · indie, mixes'],
             ].map(([id, label, hint]) => (
               <button
                 key={id}
@@ -149,6 +150,10 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
             disabled={!picked || Boolean(resolvingMessage)}
             onClick={async () => {
               if (!picked) return;
+              if (picked.audioUrl) {
+                onPick(picked);
+                return;
+              }
               if (picked.needsResolve) {
                 setResolvingMessage('Preparing the file…');
                 try {

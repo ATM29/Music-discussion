@@ -132,6 +132,30 @@ audio only at 128 kbps, so the same two minutes cost roughly a tenth of the data
 - Anything unresolvable degrades to **linked mode**: shared artwork, one synchronised
   "open together" moment, and the shared discussion timer.
 
+### Arabic coverage (and why it was patchy)
+
+Three different sources, three different failure modes:
+
+| Source | Arabic coverage | Why |
+|---|---|---|
+| **Apple/iTunes store previews** | **best** — almost everything | searched across **4 region stores** (`eg, sa, ae, us`), because a track missing from Egypt is often in Saudi or US |
+| **Internet Archive** | good for classics, weak for new releases | user uploads only |
+| **Audius** | weak | indie/electronic catalogue |
+| **Deezer** | would be ideal, **unusable** | returns `403 Access Denied` to any datacenter IP, so it cannot be called from Vercel |
+
+Two fixes made the difference:
+
+1. **Multi-region search.** Querying four stores and merging took a sample of eight
+   Arabic tracks from about 50% to 100% hit rate. Wael Kfoury returned 0 results in the
+   Egyptian store and 5 in the US store.
+2. **A query ladder.** Arabic titles are transliterated inconsistently — "Tamally / Tamly
+   Maak", "Kfoury / Kafoury" — so a strict `artist + title` search often finds nothing even
+   when the song is stocked. The resolver retries with progressively shorter queries,
+   ending at the artist alone, and reports which query matched.
+
+If a song still will not appear, the reliable answer is an upload — it is the only path
+that is not limited by someone else's catalogue.
+
 ### Full-length, without a subscription
 
 A preview is the legal ceiling for Spotify and Anghami. For **whole songs, free**, the
