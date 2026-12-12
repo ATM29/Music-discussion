@@ -1,0 +1,18 @@
+rules_version = '2';
+
+// Storage rules for Listening Room audio.
+// Guests can read any clip in the room; only a signed-in client (anonymous is
+// fine) can upload, and nothing over ~25 MB gets through.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /rooms/{roomId}/audio/{fileName} {
+      allow read: if true;
+      allow write: if request.auth != null
+                   && request.resource.size < 26 * 1024 * 1024
+                   && request.resource.contentType.matches('audio/.*');
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

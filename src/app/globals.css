@@ -1,0 +1,212 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: #08070c;
+  color: #efedf6;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-image:
+    radial-gradient(ellipse 70% 45% at 12% -8%, rgba(139, 92, 246, 0.28), transparent 65%),
+    radial-gradient(ellipse 60% 40% at 88% 4%, rgba(182, 255, 63, 0.14), transparent 60%),
+    radial-gradient(ellipse 80% 55% at 50% 105%, rgba(255, 77, 141, 0.14), transparent 70%);
+  background-attachment: fixed;
+  min-height: 100vh;
+}
+
+::selection {
+  background: #b6ff3f;
+  color: #08070c;
+}
+
+/* thin scrollbars that don't shout */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2c2740 transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #2c2740;
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@layer components {
+  .glass {
+    @apply rounded-2xl border border-edge/80 bg-panel/70 backdrop-blur-xl;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition
+           disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .btn-primary {
+    @apply btn bg-neon text-ink hover:brightness-110 active:scale-[0.98];
+  }
+  .btn-ghost {
+    @apply btn border border-edge bg-white/[0.03] text-white/85 hover:border-white/25 hover:bg-white/[0.07];
+  }
+  .btn-icon {
+    @apply inline-flex h-10 w-10 items-center justify-center rounded-full border border-edge bg-white/[0.03]
+           text-white/80 transition hover:border-neon/60 hover:text-neon active:scale-95;
+  }
+  .field {
+    @apply w-full rounded-xl border border-edge bg-black/40 px-4 py-3 text-sm text-white
+           placeholder:text-white/30 focus:border-neon/70 focus:outline-none focus:ring-2 focus:ring-neon/20;
+  }
+  .label {
+    @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-white/45;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-edge bg-white/[0.04] px-2.5 py-1
+           text-[11px] font-medium text-white/60;
+  }
+}
+
+/* The vinyl: a stack of concentric rings with a specular sheen. */
+.vinyl {
+  position: relative;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 50% 50%, #0b0a10 0 15.5%, transparent 16%),
+    repeating-radial-gradient(circle at 50% 50%, #16131f 0 1.6px, #0c0b12 1.6px 3.4px);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    inset 0 0 60px rgba(0, 0, 0, 0.9),
+    0 30px 70px -25px rgba(0, 0, 0, 0.95);
+}
+.vinyl::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 210deg,
+    rgba(255, 255, 255, 0.14) 0deg,
+    transparent 55deg,
+    transparent 180deg,
+    rgba(255, 255, 255, 0.09) 245deg,
+    transparent 300deg
+  );
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.vinyl-label {
+  position: absolute;
+  inset: 34%;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.35), transparent 55%),
+    linear-gradient(150deg, #b6ff3f, #6fd40b 45%, #3f8a06);
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.35);
+}
+.vinyl-hole {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 5.5%;
+  height: 5.5%;
+  transform: translate(-50%, -50%);
+  border-radius: 9999px;
+  background: #08070c;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.spinning {
+  animation: spinSlow 6s linear infinite;
+}
+.spinning-paused {
+  animation-play-state: paused;
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.float-up {
+  animation: floatUp 5.6s ease-out forwards;
+}
+@keyframes floatUp {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.6);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(-14px) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-190px) scale(0.9);
+  }
+}
+
+.slide-in {
+  animation: slideIn 0.28s ease-out both;
+}
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.eq span {
+  display: block;
+  width: 3px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: eqBounce 1s ease-in-out infinite;
+}
+.eq span:nth-child(2) {
+  animation-delay: 0.18s;
+}
+.eq span:nth-child(3) {
+  animation-delay: 0.36s;
+}
+.eq span:nth-child(4) {
+  animation-delay: 0.09s;
+}
+@keyframes eqBounce {
+  0%,
+  100% {
+    height: 5px;
+    opacity: 0.5;
+  }
+  50% {
+    height: 15px;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinning,
+  .animate-spin-slow,
+  .animate-pulse-soft,
+  .float-up,
+  .slide-in,
+  .eq span {
+    animation: none !important;
+  }
+}
