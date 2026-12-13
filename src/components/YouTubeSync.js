@@ -34,6 +34,10 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
       if (data?.event === 'onReady') {
         readyRef.current = true;
         post('addEventListener', ['onStateChange']);
+        // Data saver: YouTube offers no audio-only embed, but the smallest
+        // rendition (144p) is roughly a tenth of the bytes of 720p and the frame
+        // is hidden anyway, so nobody sees the pixels they are paying for.
+        post('setPlaybackQuality', ['small']);
         pendingRef.current?.();
         pendingRef.current = null;
       }
@@ -84,21 +88,28 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playback?.isPlaying, playback?.startAtMs, playback?.positionAtStart, snippetEnd]);
 
+  const hideVideo = typeof window !== 'undefined'
+    && window.localStorage?.getItem('lr_audio_only') !== '0';
+
   return (
     <div className="relative overflow-hidden rounded-2xl border border-edge bg-black">
-      <div className="relative aspect-video w-full">
+      <div
+        className="relative aspect-video w-full"
+        style={hideVideo ? { height: 1, overflow: 'hidden', opacity: 0 } : undefined}
+        aria-hidden={hideVideo || undefined}
+      >
         <iframe
           ref={iframeRef}
           key={videoId}
-          src={`https://www.youtube.com/embed/${videoId}?enablejsapi=1&controls=0&rel=0&modestbranding=1&playsinline=1&origin=${typeof window !== 'undefined' ? window.location.origin : ''}`}
+          src={`/api/yt?videoId=${videoId}&origin=${typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''}`}
           title="YouTube player"
           allow="autoplay; encrypted-media; picture-in-picture"
           allowFullScreen
           className="absolute inset-0 h-full w-full"
         />
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/80 to-transparent px-3 py-2 text-[10px] uppercase tracking-widest text-white/50">
-        <span>YouTube · synced</span>
+      <div className="flex items-center justify-between border-t border-edge/70 bg-panel/60 px-3 py-2 text-[10px] uppercase tracking-widest text-white/45">
+        <span>YouTube · synced · audio only</span>
         <span>{isHost ? 'you are driving' : 'following host'}</span>
       </div>
     </div>

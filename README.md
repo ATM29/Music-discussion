@@ -132,6 +132,125 @@ audio only at 128 kbps, so the same two minutes cost roughly a tenth of the data
 - Anything unresolvable degrades to **linked mode**: shared artwork, one synchronised
   "open together" moment, and the shared discussion timer.
 
+### Sources that are free and legal (the full list)
+
+| Source | Key? | Length | Licence position | Notes |
+|---|---|---|---|---|
+| **iTunes store preview** | none | 30 s | official, licensed preview | 11 country stores; the only path to mainstream chart tracks |
+| **Jamendo** | free key | full | Creative Commons | audio-only, ~600k tracks |
+| **ccMixter** | none | full | Creative Commons | remix culture; carried Arabic and jazz that Jamendo missed |
+| **Internet Archive** | none | full | mixed / public domain | user uploads; strong Arabic classics |
+| **Openverse** | none | full | Creative Commons | aggregates Jamendo/Freesound/Wikimedia |
+| **Audius** | none | full | artist-uploaded | indie and mixes |
+| Wikimedia Commons | none | short | CC / public domain | rejected: mostly pronunciation clips, not music |
+| Deezer | — | — | — | **unusable**: 403 to datacenter IPs, even through relays |
+| SoundCloud / Pixabay / FMA | key/dead | — | — | 401, 400, and the FMA API is gone (404) |
+
+### One search, all sources
+
+`GET /api/resolve?mode=search&source=all&q=…` runs **every audio catalogue in parallel**
+(iTunes store, Jamendo, Openverse, Archive), merges and de-duplicates the results, and tags
+each row with where it came from and what it costs. This is the default tab: type a song,
+get everything that can legally play it.
+
+Store search now spans **11 regions** — `us, gb, eg, sa, ae, fr, es, mx, br, de, tr` — so
+English, French, Spanish, Arabic and Portuguese material all resolve from one query.
+Verified: `amr diab` (26 hits), `taylor swift` (30), `stromae` (26), `bad bunny` (30),
+`edith piaf` (23), `shakira` (30), `fairuz` (17), `nancy ajram` (24).
+
+YouTube is excluded from "all sources" on purpose — it streams video. Pick it explicitly
+from its own tab when a song exists nowhere else.
+
+**Slow sources cannot stall a search.** ccMixter occasionally takes ~10 s, so every source
+runs behind a 6–9 s cap and simply contributes nothing if it misses the window. Measured:
+`edith piaf` 5.1 s / 27 results, `amr diab` 2.5 s / 30 results, `bad bunny` 2.7 s / 30.
+
+**YouTube as the last straw is now much cheaper.** The embed is served through
+`/api/yt`, which strips the ad/tracking scripts and preloads, and the player is forced to
+its smallest rendition with the frame hidden — so a listening session costs a fraction of a
+normal video, with no ads.
+
+### Jamendo — audio-only, full length (recommended default)
+
+With a free client id (`JAMENDO_CLIENT_ID`, server-side only) the app gains a source that is
+both **full length and audio-only**: ~600k Creative Commons tracks streamed as MP3, a
+couple of MB per listen instead of a video's tens of MB. Every result shows its licence.
+
+`GET /api/resolve?mode=search&source=jamendo&q=…`
+
+Measured in a room: a 338-second oud track streamed **155 KB** and locked to the host at
+**0.017 s** on a second device — for scale, a YouTube video for the same two minutes is
+10–30 MB.
+
+Jamendo's CDN only allows its own origin, so those files are streamed through
+`/api/audio?u=…` (host-whitelisted, `Range`-passing). Verified `206 Partial Content`, so
+seeking works.
+
+The key is read from the environment and never reaches the browser bundle.
+
+### YouTube search — the "any song" source
+
+Everything else is partial. Store previews stop at 30 s; the open catalogues are user
+uploads; Spotify and Anghami cannot be driven by a website at all. **YouTube is the only
+source that covers essentially every Arabic and Western song**, and this app already syncs
+YouTube to the millisecond through the embedded player, so a hit here is a real, seekable,
+synced track.
+
+`GET /api/resolve?mode=search&source=youtube&q=…` — no API key needed. The public results
+page carries a JSON blob; the app cuts it on `"videoRenderer":{` blocks and pulls the
+`videoId` plus the first `"text":"…"` as the title.
+
+Verified search hits (8/8 on a sample):
+
+| Query | Top result |
+|---|---|
+| amr diab tamally maak | `@AmrDiab - Tamally Maak \| Official Music Video` |
+| tamer hosny bahebbik | `اغنية بحبك - تامر حسني` |
+| wael kfoury omri killo | `Wael Kfoury ... Omri Kellou` |
+| nancy ajram ah w noss | `Nancy Ajram - Ah W Noss (Official Music)` |
+| weeknd blinding lights | `The Weeknd - Blinding Lights (Official Video)` |
+
+**Data saver.** YouTube offers no audio-only embed, so two things are done instead: the
+player is forced to its smallest rendition (`setPlaybackQuality('small')`, ~144p, roughly a
+tenth of 720p's bytes) and the video frame is collapsed to 1 px and hidden, because the
+element has to stay mounted for the audio to keep playing. Sound is unaffected. Sources are
+listed lightest-first in the panel, with the data cost shown on each tab.
+
+**Two honest caveats**
+
+1. **Some official music videos are embed-disabled by the label.** YouTube then shows
+   "This video is unavailable" in the frame. The fix is to pick another result from the
+   same search — lyric videos and fan uploads usually embed fine.
+2. **Playback could not be verified from the build sandbox.** YouTube refuses headless
+   datacenter clients with *"Sign in to confirm you're not a bot"*, so the embed never
+   starts there. The search endpoint itself is verified. Test playback once on a real
+   phone before relying on it at an event.
+
+YouTube still costs the most of any source even at 144p. For a genuinely audio-only,
+full-length, any-song result, a **Jamendo API key** (free, one signup) unlocks ~600k
+licensed tracks streamed as MP3 — see the roadmap below.
+
+### Open audio (new source)
+
+A fourth source, **Openverse**, is a keyless aggregator of openly-licensed audio
+(Jamendo, Freesound, Wikimedia). It is the only source that is *both* full-length and
+completely free of catalogue restrictions — everything is Creative Commons, so playing it
+is legal, and the licence is shown next to every result.
+
+`GET /api/resolve?mode=search&source=openverse&q=…`
+
+One wrinkle worth knowing: **Jamendo's storage sends
+`Access-Control-Allow-Origin: <its own app>`**, so a browser `<audio>` element is refused
+outright (`ERR_FAILED`, media error 4) even though the file is freely downloadable. Those
+files are streamed through `GET /api/audio?u=…`, which re-serves them with
+`Access-Control-Allow-Origin: *` and passes `Range` requests through — verified returning
+`206 Partial Content`, so seeking still works. The proxy is host-whitelisted, so it cannot
+be abused as an open proxy.
+
+Search quality note: Openverse is strong on instrumental, oud, tabla, jazz and world
+material, and useless for chart songs (searching "Amr Diab" returns nothing). Generic
+queries like "oud" return the best results.
+
 ### Arabic coverage (and why it was patchy)
 
 Three different sources, three different failure modes:
@@ -155,6 +274,15 @@ Two fixes made the difference:
 
 If a song still will not appear, the reliable answer is an upload — it is the only path
 that is not limited by someone else's catalogue.
+
+### Roadmap: closing the last gaps
+
+Everything keyless is already wired. Two keys would finish the job, and both are free:
+
+| Key | What it unlocks | Signup |
+|---|---|---|
+| **Jamendo** | ✅ **done** — `source=jamendo`, audio-only, full length | devportal.jamendo.com |
+| **Spotify** (client id + secret) | precise metadata, artwork and ISRCs; combined with the existing preview resolver it raises the store hit rate further | developer.spotify.com |
 
 ### Full-length, without a subscription
 

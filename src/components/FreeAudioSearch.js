@@ -13,7 +13,7 @@ import { Music, Play, X, Search, Check } from './Icons';
  */
 export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) {
   const [q, setQ] = useState(initialQuery);
-  const [source, setSource] = useState('itunes');
+  const [source, setSource] = useState('all');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
@@ -67,9 +67,13 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
         <div className="px-5 pt-3">
           <div className="flex gap-1 rounded-lg bg-black/30 p-1">
             {[
-              ['itunes', 'Store previews', '30 s · strongest Arabic coverage'],
-              ['archive', 'Archive', 'full length · Arabic, jazz, live'],
-              ['audius', 'Audius', 'full length · indie, mixes'],
+              ['all', 'All sources', 'one search, every catalogue'],
+              ['jamendo', 'Jamendo', 'full length · audio only'],
+              ['itunes', 'Store previews', '30 s · lightest'],
+              ['openverse', 'Open audio', 'full length · CC'],
+              ['archive', 'Archive', 'full length'],
+              ['audius', 'Audius', 'full length'],
+              ['youtube', 'YouTube · data heavy', 'streams video'],
             ].map(([id, label, hint]) => (
               <button
                 key={id}
@@ -129,6 +133,11 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
                   <span className="block truncate text-[11px] text-white/40">
                     {r.artist}
                     {r.duration ? ` · ${Math.floor(r.duration / 60)}:${String(r.duration % 60).padStart(2, '0')}` : ''}
+                    {r.origin ? ` · ${r.origin}` : ''}
+                    {r.license ? ` · ${r.license}` : ''}
+                    {r.groupLabel ? ` · ${r.groupLabel.split(' · ')[0]}` : ''}
+                    {r.seconds ? ` · ${Math.floor(r.seconds / 60)}:${String(r.seconds % 60).padStart(2, '0')}` : ''}
+                    {r.provider === 'youtube' ? ' · full length' : ''}
                   </span>
                 </span>
                 {isPicked ? (
@@ -150,6 +159,10 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
             disabled={!picked || Boolean(resolvingMessage)}
             onClick={async () => {
               if (!picked) return;
+              if (picked.source === 'youtube') {
+                onPick({ ...picked, needsYoutube: true });
+                return;
+              }
               if (picked.audioUrl) {
                 onPick(picked);
                 return;

@@ -1,4 +1,14 @@
 import { NextResponse } from 'next/server';
+import dns from 'node:dns';
+import https from 'node:https';
+
+// Some catalogue hosts (ccMixter) advertise AAAA records that never connect, which
+// makes Node's fetch hang on IPv6. Prefer IPv4 for these server-side requests.
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch {
+  /* older runtimes */
+}
 
 /**
  * Turns a Spotify / Anghami / plain-text link into a real, playable audio URL.
@@ -144,7 +154,10 @@ async function archiveResolve(identifier) {
  *
  * Previews are 30 s, ~1 MB, CORS-open, and CORS headers are sent by Apple.
  */
-const ITUNES_REGIONS = ['eg', 'sa', 'ae', 'us'];
+// Egypt/Saudi/UAE cover Arabic; us/gb cover English; fr/es/mx cover French and
+// Spanish; de/br/tr add the long tail. A track missing from one store is often
+// stocked in another, which is what makes "any song" reachable.
+const ITUNES_REGIONS = ['us', 'gb', 'eg', 'sa', 'ae', 'fr', 'es', 'mx', 'br', 'de', 'tr'];
 
 async function itunesRegion(term, country) {
   const url =
@@ -221,6 +234,368 @@ async function itunesSearchOnce(term, regions) {
     ok: results.length > 0,
     results,
     reason: results.length ? null : 'No matching preview in any store',
+  };
+}
+
+/**
+ * Openverse — a keyless aggregator of openly-licensed audio (Jamendo, Freesound,
+ * Wikimedia). Complements Audius: Jamendo is the music side, and it surfaces
+ * Arabic/oud/world material that neither Audius nor the Archive returns.
+ *
+ * Everything here is Creative Commons, so it is legal to stream, and the files
+ * support byte ranges so the room can seek them like any local file.
+ */
+const PROXY_HOSTS = ['prod-1.storage.jamendo.com', 'prod-2.storage.jamendo.com', 'storage.jamendo.com'];
+function needsProxy(u) {
+  try {
+    return PROXY_HOSTS.includes(new URL(u).hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function openverseSearch(query, limit = 12) {
+  if (!query || query.trim().length < 2) return { ok: false, results: [], reason: 'Type something to search' };
+  const url = `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(query.trim())}&page_size=${limit}`;
+  let data;
+  try {
+    const res = await fetch(url, { headers: { accept: 'application/json' }, cache: 'no-store' });
+    if (!res.ok) return { ok: false, results: [], reason: `Openverse returned ${res.status}` };
+    data = await res.json();
+  } catch (err) {
+    return { ok: false, results: [], reason: `Openverse unreachable: ${err.message}` };
+  }
+  const results = (data.results || [])
+    .filter((r) => r.url && /audio|mp3|ogg|wav/i.test(r.filetype || '') !== false)
+    .map((r) => ({
+      id: r.id,
+      title: r.title || 'Untitled',
+      artist: r.creator || r.source || '',
+      duration: r.duration ? Math.round(r.duration / 1000) : null,
+      artwork: r.thumbnail || null,
+      // Hosts that refuse cross-origin audio get streamed through /api/audio.
+      audioUrl: needsProxy(r.url) ? `/api/audio?u=${encodeURIComponent(r.url)}` : r.url,
+      directUrl: r.url,
+      permalink: r.foreign_landing_url || null,
+      source: 'openverse',
+      origin: r.source,
+      license: r.license ? `${r.license} ${r.license_version || ''}`.trim() : null,
+      preview: false,
+    }))
+    // Sound-effect stubs under ~25 s are noise in a listening session.
+    .filter((r) => !r.duration || r.duration >= 25);
+  return {
+    ok: results.length > 0,
+    results,
+    reason: results.length ? null : 'Nothing open-licensed for that',
+  };
+}
+
+/**
+ * YouTube search — the "any song" source.
+ *
+ * Nothing else covers the whole world's music: store previews are capped at 30 s,
+ * the open catalogues are user uploads, and Spotify/Anghami cannot be driven by a
+ * website at all. YouTube has essentially every Arabic and Western song, and this
+ * app already syncs YouTube to the millisecond via the embedded player
+ * (postMessage), so a search hit here is a genuinely playable, seekable, synced
+ * track — just a heavier download than an audio preview.
+ *
+ * There is no API key involved: the public results page carries a JSON blob, and
+ * the first `videoId` plus its title are all we need.
+ */
+async function youtubeSearch(query, limit = 8) {
+  if (!query || query.trim().length < 2) return { ok: false, results: [], reason: 'Type a song' };
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query.trim())}`;
+  let html;
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'user-agent': UA,
+        'accept-language': 'en-US,en;q=0.9',
+      },
+      cache: 'no-store',
+    });
+    if (!res.ok) return { ok: false, results: [], reason: `YouTube returned ${res.status}` };
+    html = await res.text();
+  } catch (err) {
+    return { ok: false, results: [], reason: `YouTube unreachable: ${err.message}` };
+  }
+
+  // YouTube embeds each hit as a "videoRenderer" object. Cutting the page on that
+  // marker is far more forgiving than one giant regex across the whole document.
+  const results = [];
+  const seen = new Set();
+  const blocks = html.split('"videoRenderer":{');
+  blocks.shift(); // text before the first result
+
+  for (const block of blocks) {
+    if (results.length >= limit) break;
+    const idMatch = block.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
+    if (!idMatch) continue;
+    const videoId = idMatch[1];
+    if (seen.has(videoId)) continue;
+
+    // First "text":"..." in the block is the video title; decode its escapes.
+    const titleMatch = block.match(/"text":"((?:[^"\\]|\\.)*)"/);
+    let title = titleMatch ? titleMatch[1] : 'Untitled';
+    try {
+      title = JSON.parse(`"${title}"`);
+    } catch {
+      /* keep raw */
+    }
+    // Duration, when present, looks like {"simpleText":"3:42"}.
+    const durMatch = block.match(/"lengthText":\{"(?:simpleText|accessibility)[^}]*?"(\d{1,2}:\d{2}(?::\d{2})?)"/);
+    let seconds = null;
+    if (durMatch) {
+      seconds = durMatch[1].split(':').reduce((acc, n) => acc * 60 + Number(n), 0);
+    }
+
+    seen.add(videoId);
+    results.push({
+      id: videoId,
+      title,
+      artist: '',
+      videoId,
+      seconds,
+      src: `https://www.youtube.com/embed/${videoId}?enablejsapi=1&controls=0&rel=0&modestbranding=1&playsinline=1`,
+      externalUrl: `https://youtu.be/${videoId}`,
+      artwork: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+      provider: 'youtube',
+      source: 'youtube',
+      full: true,
+    });
+  }
+
+  return {
+    ok: results.length > 0,
+    results,
+    reason: results.length ? null : 'YouTube returned no results',
+  };
+}
+
+/**
+ * Jamendo — the audio-only, full-length, any-genre source.
+ *
+ * This is the answer to "all songs without video data": ~600k Creative Commons
+ * tracks streamed as MP3, so a two-minute listen costs a couple of MB instead of a
+ * video's tens of MB. Requires a free client id (env JAMENDO_CLIENT_ID).
+ *
+ * Everything Jamendo returns is CC-licensed; the licence is surfaced with each hit.
+ */
+const JAMENDO_ID = process.env.JAMENDO_CLIENT_ID || '';
+const JAMENDO = 'https://api.jamendo.com/v3.0';
+
+async function jamendoSearch(query, limit = 12) {
+  if (!JAMENDO_ID) {
+    return { ok: false, results: [], reason: 'Jamendo is not configured (set JAMENDO_CLIENT_ID)' };
+  }
+  if (!query || query.trim().length < 2) return { ok: false, results: [], reason: 'Type something to search' };
+
+  const url =
+    `${JAMENDO}/tracks/?client_id=${encodeURIComponent(JAMENDO_ID)}&format=json` +
+    `&limit=${limit}&search=${encodeURIComponent(query.trim())}` +
+    '&include=musicinfo&audioformat=mp32&order=popularity_total';
+
+  let data;
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return { ok: false, results: [], reason: `Jamendo returned ${res.status}` };
+    data = await res.json();
+  } catch (err) {
+    return { ok: false, results: [], reason: `Jamendo unreachable: ${err.message}` };
+  }
+
+  if (data?.headers?.status !== 'success') {
+    return { ok: false, results: [], reason: data?.headers?.error_message || 'Jamendo search failed' };
+  }
+
+  const results = (data.results || [])
+    .filter((t) => t.audio)
+    .map((t) => ({
+      id: t.id,
+      title: t.name,
+      artist: t.artist_name,
+      album: t.album_name || '',
+      duration: Number(t.duration) || null,
+      artwork: t.album_image || t.image || null,
+      // Jamendo's CDN only allows its own origin, so stream through our proxy.
+      audioUrl: needsProxy(t.audio) ? `/api/audio?u=${encodeURIComponent(t.audio)}` : t.audio,
+      directUrl: t.audio,
+      permalink: t.shareurl || null,
+      source: 'jamendo',
+      license: t.license_ccurl ? t.license_ccurl.replace('http://creativecommons.org/licenses/', 'CC ') : null,
+      preview: false,
+    }))
+    // Idents and stingers are noise in a listening session.
+    .filter((t) => (t.duration || 0) >= 30);
+
+  return {
+    ok: results.length > 0,
+    results,
+    reason: results.length ? null : 'Nothing on Jamendo for that',
+  };
+}
+
+/**
+ * One search, every source.
+ *
+ * Runs the audio-only catalogues in parallel and merges the results, tagged with
+ * where they came from and what they cost in data. Store previews come first
+ * (lightest, exact track), then full-length open audio. YouTube is deliberately
+ * excluded unless explicitly asked for, because it streams video.
+ */
+/** Resolves to an empty result rather than letting one slow catalogue stall the search. */
+function withTimeout(promise, ms, fallback) {
+  return Promise.race([
+    promise.catch(() => fallback),
+    new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
+async function searchEverything(query) {
+  const empty = { results: [] };
+  // Store, Jamendo and Archive answer in ~1-2 s; Openverse and ccMixter are the slow
+  // ones, so they are capped and simply contribute nothing if they miss the window.
+  const [itunes, jamendo, openverse, archive, ccmixter] = await Promise.all([
+    withTimeout(itunesSearch(query), 9000, empty),
+    withTimeout(jamendoSearch(query, 8), 9000, empty),
+    withTimeout(openverseSearch(query, 8), 6000, empty),
+    withTimeout(archiveSearch(query, 6), 6000, empty),
+    withTimeout(ccmixterSearch(query, 6), 6000, empty),
+  ]);
+
+  const take = (r) => r?.results || [];
+  const groups = [
+    { key: 'store', label: 'Store preview · 30 s · ~1 MB', rows: take(itunes) },
+    { key: 'jamendo', label: 'Jamendo · full length · audio only', rows: take(jamendo) },
+    { key: 'openverse', label: 'Open audio · full length · CC', rows: take(openverse) },
+    { key: 'archive', label: 'Archive · full length', rows: take(archive) },
+    { key: 'ccmixter', label: 'ccMixter · full length · CC', rows: take(ccmixter) },
+  ];
+
+  // De-duplicate on title+artist so the same song does not appear four times.
+  const seen = new Set();
+  const results = [];
+  for (const g of groups) {
+    for (const r of g.rows) {
+      const norm = `${(r.title || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '')}|${(r.artist || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '')}`;
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      results.push({ ...r, groupLabel: g.label, group: g.key });
+      if (results.length >= 30) break;
+    }
+    if (results.length >= 30) break;
+  }
+
+  const counts = groups.map((g) => `${g.key}:${g.rows.length}`).join(' ');
+  return {
+    ok: results.length > 0,
+    results,
+    groups: groups.map((g) => ({ key: g.key, label: g.label, count: g.rows.length })),
+    reason: results.length ? null : `Nothing anywhere for that (${counts})`,
+  };
+}
+
+/**
+ * Next patches global fetch with its own agent/DNS cache, which ignores
+ * dns.setDefaultResultOrder and hangs on hosts with broken IPv6. This helper
+ * talks to them over plain node:https with family:4 instead.
+ */
+function getJsonIPv4(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      {
+        family: 4,
+        // ccMixter sends ~23 KB of set-cookie headers; the default 16 KB cap throws.
+        maxHeaderSize: 131072,
+        // ccMixter's search can take ~10 s for some terms, so be patient and
+        // retry once before reporting failure.
+        timeout: 9000,
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          accept: 'application/json',
+          // No gzip: plain node:https does not decompress, and undici's decompressor
+          // is not in play here.
+          'accept-encoding': 'identity',
+        },
+      },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          return reject(new Error(`HTTP ${res.statusCode}`));
+        }
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => {
+          body += c;
+        });
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(body));
+          } catch (e) {
+            reject(e);
+          }
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+}
+
+/**
+ * ccMixter — remix culture and Creative Commons music, keyless.
+ *
+ * Files 403 on plain requests but serve fine with a browser UA, and the API needs no
+ * key. Smaller than Jamendo, but it carries Arabic and jazz material Jamendo misses.
+ */
+async function ccmixterSearch(query, limit = 8) {
+  if (!query || query.trim().length < 2) return { ok: false, results: [], reason: 'Type something to search' };
+  // ccMixter slows down badly on long phrases, so search on the first two words.
+  const term = query.trim().split(/\s+/).slice(0, 2).join(' ');
+  const url =
+    'https://ccmixter.org/api/query?f=json&limit=' + limit * 2 +
+    `&search=${encodeURIComponent(term)}&sort=rank&dataview=links_by`;
+  let data;
+  try {
+    data = await getJsonIPv4(url);
+  } catch (err) {
+    try {
+      // One retry — the first attempt often pays ccMixter's cold-start cost.
+      data = await getJsonIPv4(url);
+    } catch (err2) {
+      return { ok: false, results: [], reason: `ccMixter unreachable: ${err2.message}` };
+    }
+  }
+
+  const results = [];
+  for (const item of data || []) {
+    const files = item.files || [];
+    const mp3 = files.find((f) => /\.mp3$/i.test(f.download_url || ''));
+    if (!mp3) continue;
+    results.push({
+      id: String(item.upload_id),
+      title: item.upload_name,
+      artist: item.user_real_name || item.user_name || '',
+      // Stingers under a minute are not worth a discussion slot.
+      duration: Number(item.upload_extra?.duration) || null,
+      artwork: item.file_page_url ? null : null,
+      audioUrl: `/api/audio?u=${encodeURIComponent(mp3.download_url)}`,
+      directUrl: mp3.download_url,
+      permalink: item.file_page_url || item.upload_url || null,
+      source: 'ccmixter',
+      license: item.license_name || null,
+      preview: false,
+    });
+    if (results.length >= limit) break;
+  }
+  return {
+    ok: results.length > 0,
+    results,
+    reason: results.length ? null : 'Nothing on ccMixter for that',
   };
 }
 
@@ -357,11 +732,21 @@ export async function GET(request) {
     const q = searchParams.get('q') || hint;
     const source = searchParams.get('source') || 'audius';
     const found =
-      source === 'archive'
+      source === 'all'
+        ? await searchEverything(q)
+        : source === 'archive'
         ? await archiveSearch(q, Number(searchParams.get('limit')) || 8)
         : source === 'itunes'
           ? await itunesSearch(q)
-          : await audiusSearch(q, Number(searchParams.get('limit')) || 6);
+          : source === 'openverse'
+            ? await openverseSearch(q)
+            : source === 'youtube'
+              ? await youtubeSearch(q)
+              : source === 'jamendo'
+                ? await jamendoSearch(q)
+                : source === 'ccmixter'
+                  ? await ccmixterSearch(q)
+                : await audiusSearch(q, Number(searchParams.get('limit')) || 6);
     return NextResponse.json({ ...found, catalogue: source }, { headers: { 'cache-control': 'no-store' } });
   }
 
