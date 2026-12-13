@@ -138,7 +138,7 @@ audio only at 128 kbps, so the same two minutes cost roughly a tenth of the data
 |---|---|---|---|---|
 | **iTunes store preview** | none | 30 s | official, licensed preview | 11 country stores; the only path to mainstream chart tracks |
 | **Jamendo** | free key | full | Creative Commons | audio-only, ~600k tracks |
-| **ccMixter** | none | full | Creative Commons | remix culture; carried Arabic and jazz that Jamendo missed |
+| **ccMixter** | none | full | Creative Commons | remix culture; carried Arabic and jazz that Jamendo missed. Files need a browser UA **and** a `Referer: https://ccmixter.org/`, and the host's IPv6 record is dead, so both its API and its audio go through an IPv4-pinned node client |
 | **Internet Archive** | none | full | mixed / public domain | user uploads; strong Arabic classics |
 | **Openverse** | none | full | Creative Commons | aggregates Jamendo/Freesound/Wikimedia |
 | **Audius** | none | full | artist-uploaded | indie and mixes |

@@ -65,10 +65,11 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
         </div>
 
         <div className="px-5 pt-3">
-          <div className="flex gap-1 rounded-lg bg-black/30 p-1">
+          <div className="flex flex-wrap gap-1 rounded-lg bg-black/30 p-1">
             {[
               ['all', 'All sources', 'one search, every catalogue'],
               ['jamendo', 'Jamendo', 'full length · audio only'],
+              ['ccmixter', 'ccMixter', 'full length · remixes'],
               ['itunes', 'Store previews', '30 s · lightest'],
               ['openverse', 'Open audio', 'full length · CC'],
               ['archive', 'Archive', 'full length'],
@@ -81,7 +82,7 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
                   setSource(id);
                   setPicked(null);
                 }}
-                className={`flex-1 rounded-md px-2 py-1.5 text-[11px] font-semibold transition ${
+                className={`flex-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition ${
                   source === id ? 'bg-neon/15 text-neon' : 'text-white/45 hover:text-white/70'
                 }`}
                 title={hint}

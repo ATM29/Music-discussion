@@ -510,9 +510,9 @@ function getJsonIPv4(url) {
         family: 4,
         // ccMixter sends ~23 KB of set-cookie headers; the default 16 KB cap throws.
         maxHeaderSize: 131072,
-        // ccMixter's search can take ~10 s for some terms, so be patient and
-        // retry once before reporting failure.
-        timeout: 9000,
+        // ccMixter's search usually answers in 1-6 s but occasionally stalls. One
+        // patient attempt beats a retry: a retry doubled the worst case to ~36 s.
+        timeout: 11000,
         headers: {
           'user-agent':
             'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -563,12 +563,7 @@ async function ccmixterSearch(query, limit = 8) {
   try {
     data = await getJsonIPv4(url);
   } catch (err) {
-    try {
-      // One retry — the first attempt often pays ccMixter's cold-start cost.
-      data = await getJsonIPv4(url);
-    } catch (err2) {
-      return { ok: false, results: [], reason: `ccMixter unreachable: ${err2.message}` };
-    }
+    return { ok: false, results: [], reason: `ccMixter unreachable: ${err.message}` };
   }
 
   const results = [];
