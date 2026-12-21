@@ -59,11 +59,33 @@ export function useSyncPlayer({ playback, track, isHost, onSetPlayback, onTrackE
     return base;
   }, []);
 
+  /**
+   * Where the sound actually is. The <audio> clock for file/preview tracks; the
+   * shared clock for YouTube — there the <audio> is not the sound (the iframe
+   * is), and its currentTime is fiction that used to rewind the room on pause.
+   */
+  const livePosition = useCallback(() => {
+    const el = audioRef.current;
+    if (el && el.currentSrc && trackRef.current?.provider !== 'youtube') return el.currentTime;
+    return targetPosition();
+  }, [targetPosition]);
+
   // Attach source when the track changes, then jump to the snippet start.
   useEffect(() => {
     const el = audioRef.current;
     if (!el || !track) return;
     endedRef.current = false;
+    // YouTube tracks play in the iframe (YouTubeSync drives it). Never point
+    // <audio> at the embed page — it would load HTML as "media" and report
+    // fiction as currentTime. Stop any previous file track parked here instead.
+    if (track.provider === 'youtube') {
+      if (!el.paused) el.pause();
+      if (el.getAttribute('src')) {
+        el.removeAttribute('src');
+        el.load();
+      }
+      return;
+    }
     const src = track.src || '';
     let cancelled = false;
 
@@ -98,6 +120,10 @@ export function useSyncPlayer({ playback, track, isHost, onSetPlayback, onTrackE
     const el = audioRef.current;
     const pb = pbRef.current;
     if (!el || !pb || !trackRef.current) return;
+    // No media on the element, or a YouTube track (sound lives in the iframe,
+    // driven by YouTubeSync): nothing here to sync — play() on an empty element
+    // would only reject.
+    if (!el.currentSrc || trackRef.current?.provider === 'youtube') return;
     const target = targetPosition();
     const t = clamp(target, snippetStart, snippetEnd || Infinity);
 
@@ -261,26 +287,27 @@ export function useSyncPlayer({ playback, track, isHost, onSetPlayback, onTrackE
   const play = useCallback(() => {
     if (!isHost || !onSetPlayback) return;
     const pb = pbRef.current;
-    const at = pos >= (snippetEnd || Infinity) - 0.25 ? snippetStart : pos;
+    const cur = livePosition();
+    const at = cur >= (snippetEnd || Infinity) - 0.25 ? snippetStart : cur;
     onSetPlayback({ ...pb, isPlaying: true, positionAtStart: at, startAtMs: serverNow() });
-  }, [isHost, onSetPlayback, pos, snippetStart, snippetEnd]);
+  }, [isHost, onSetPlayback, livePosition, snippetStart, snippetEnd]);
 
   const pause = useCallback(() => {
     if (!isHost || !onSetPlayback) return;
     const pb = pbRef.current;
-    const el = audioRef.current;
     onSetPlayback({
       ...pb,
       isPlaying: false,
-      positionAtStart: el ? el.currentTime : targetPosition(),
+      // livePosition, not el.currentTime: for YouTube the <audio> clock is
+      // fiction (it rewound the room to ~0 on every pause).
+      positionAtStart: livePosition(),
       startAtMs: null,
     });
-  }, [isHost, onSetPlayback, targetPosition]);
+  }, [isHost, onSetPlayback, livePosition]);
 
   const positionOf = useCallback(() => {
-    const el = audioRef.current;
-    return el ? el.currentTime : targetPosition();
-  }, [targetPosition]);
+    return livePosition();
+  }, [livePosition]);
 
   return {
     audioRef,

@@ -25,13 +25,6 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
   const iframeRef = useRef(null);
   const readyRef = useRef(false);
   const pendingRef = useRef(null);
-  // The frame's own clock, learned from bridge replies (info.currentTime).
-  // Corrections act on estimated drift against the shared clock so the frame is
-  // only re-seeked when genuinely lost — blind seeks rebuffer and stutter.
-  const frameTimeRef = useRef(null); // { t, at } = seconds + performance.now()
-  const lastRateRef = useRef(1);
-  const backstopRef = useRef(0);
-  const endedRef = useRef(false);
 
   const post = (func, args = []) => {
     const win = iframeRef.current?.contentWindow;
@@ -68,11 +61,6 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
         return;
       }
       if (!data || typeof data !== 'object') return;
-      // Any reply can carry a time snapshot (apiInfoDelivery, initialDelivery…).
-      const ct = data.info?.currentTime ?? data.info?.time ?? data.currentTime;
-      if (typeof ct === 'number') {
-        frameTimeRef.current = { t: ct, at: performance.now() };
-      }
       // Any message proves the bridge is alive.
       if (data.event === 'onReady' || data.event === 'initialDelivery') {
         const wasReady = readyRef.current;
@@ -110,9 +98,7 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
     cmdRef.current = () => {
       handshake();
       post('unMute');
-      const t = targetNow();
-      post('seekTo', [t, true]);
-      frameTimeRef.current = { t, at: performance.now() };
+      post('seekTo', [targetNow(), true]);
       post('playVideo');
     };
     return () => {
@@ -133,16 +119,9 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
     const run = () => {
       if (!playback) return;
       handshake();
-      post('getCurrentTime');
       const t = targetNow();
-      const f = frameTimeRef.current;
-      const est = f ? f.t + (performance.now() - f.at) / 1000 : null;
-      // Seek only when genuinely lost (no clock yet, or far off). The old blind
-      // seekTo on every drive rebuffered the iframe each time.
-      if (est === null || Math.abs(est - t) > 0.75) {
-        post('seekTo', [t, true]);
-        frameTimeRef.current = { t, at: performance.now() };
-      }
+      post('seekTo', [t, true]);
+      post('setPlaybackQuality', ['tiny']);
       if (playback.isPlaying) post('playVideo');
       else post('pauseVideo');
       onBlocked?.(false);
@@ -156,52 +135,16 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playback?.isPlaying, playback?.startAtMs, playback?.positionAtStart, videoId]);
 
-  // Drift correction ladder (mirrors useSyncPlayer's), gentlest first:
-  //   < 0.15 s -> hands off
-  //   < 0.75 s -> tiny playbackRate nudge, glides back without rebuffering
-  //   >= 0.75 s -> hard seek (rare)
-  // The old behaviour — a blind seekTo every 9 s to "lock" the frame — made the
-  // player rebuffer on every tick: the constant hiccups.
+  // poll the player clock so a tab that slept re-aligns, and honour snippet end
   useEffect(() => {
     if (!playback?.isPlaying) return;
-    endedRef.current = false;
     const iv = setInterval(() => {
+      const base = playback.positionAtStart || 0;
+      const target = base + (serverNow() - playback.startAtMs) / 1000;
       handshake();
-      post('getCurrentTime');
-      const target = targetNow();
-      if (snippetEnd && target >= snippetEnd) {
-        if (!endedRef.current) {
-          endedRef.current = true;
-          onEnded?.();
-        }
-        return;
-      }
-      const f = frameTimeRef.current;
-      if (!f) {
-        // Bridge never told us its clock: very gentle backstop seek instead of a
-        // tight loop — at most once every 12 s.
-        const now = performance.now();
-        if (now - backstopRef.current > 12000) {
-          backstopRef.current = now;
-          post('seekTo', [target, true]);
-        }
-        return;
-      }
-      const diff = f.t + (performance.now() - f.at) / 1000 - target;
-      if (Math.abs(diff) > 0.75) {
-        post('seekTo', [target, true]);
-        frameTimeRef.current = { t: target, at: performance.now() };
-      } else if (Math.abs(diff) > 0.15) {
-        const rate = Math.min(1.05, Math.max(0.95, 1 - diff * 0.15));
-        if (Math.abs(rate - lastRateRef.current) > 0.005) {
-          lastRateRef.current = rate;
-          post('setPlaybackRate', [rate]);
-        }
-      } else if (lastRateRef.current !== 1) {
-        lastRateRef.current = 1;
-        post('setPlaybackRate', [1]);
-      }
-    }, 1500);
+      post('seekTo', [target, true]);
+      if (snippetEnd && target >= snippetEnd) onEnded?.();
+    }, 9000);
     return () => clearInterval(iv);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playback?.isPlaying, playback?.startAtMs, playback?.positionAtStart, snippetEnd]);
