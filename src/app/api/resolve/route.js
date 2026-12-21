@@ -352,6 +352,16 @@ async function youtubeSearch(query, limit = 8) {
     } catch {
       /* keep raw */
     }
+    // The channel name is the closest thing to an artist YouTube publishes.
+    const ownerMatch = block.match(/"ownerText":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/);
+    let artist = '';
+    if (ownerMatch) {
+      try {
+        artist = JSON.parse(`"${ownerMatch[1]}"`);
+      } catch {
+        artist = ownerMatch[1];
+      }
+    }
     // Duration, when present, looks like {"simpleText":"3:42"}.
     const durMatch = block.match(/"lengthText":\{"(?:simpleText|accessibility)[^}]*?"(\d{1,2}:\d{2}(?::\d{2})?)"/);
     let seconds = null;

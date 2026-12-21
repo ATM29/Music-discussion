@@ -200,7 +200,11 @@ export function useSyncPlayer({ playback, track, isHost, onSetPlayback, onTrackE
     if (!blocked) return;
     const onFirstGesture = () => {
       const el = audioRef.current;
-      if (!el) return;
+      if (!el || !el.currentSrc) {
+        setBlocked(false);
+        applyState();
+        return;
+      }
       el.play()
         .then(() => {
           setBlocked(false);
@@ -219,15 +223,18 @@ export function useSyncPlayer({ playback, track, isHost, onSetPlayback, onTrackE
   /** First-gesture unlock: browsers refuse programmatic audio until a tap. */
   const unlock = useCallback(async () => {
     const el = audioRef.current;
-    if (!el) return;
-    try {
-      await el.play();
-      el.pause();
-      applyState();
-      setBlocked(false);
-    } catch {
-      /* still blocked; user can try again */
+    if (el && el.currentSrc) {
+      try {
+        await el.play();
+        el.pause();
+      } catch {
+        /* still blocked; user can try again */
+      }
     }
+    // Even with no audio element source (YouTube tracks play in a frame), the
+    // tap has happened — unblock so the prompt goes away.
+    applyState();
+    setBlocked(false);
   }, [applyState]);
 
   /** Move to an absolute position (both host and guest see it instantly). */

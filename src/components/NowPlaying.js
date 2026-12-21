@@ -15,6 +15,7 @@ export default function NowPlaying({
   onPrev,
   driftLabel,
   ytState,
+  ytSoundOn,
   members,
   onStartFirst,
 }) {
@@ -34,7 +35,7 @@ export default function NowPlaying({
     // would report fiction (a scary negative number). Report the frame's own
     // state instead: it re-seeks to the shared clock every few seconds.
     if (isYt) {
-      if (player.blocked) return { label: 'tap to enable sound', tone: 'text-amber-300', bars: 1 };
+      if (!ytSoundOn) return { label: 'tap to enable sound', tone: 'text-amber-300', bars: 1 };
       if (ytState === 1) return { label: 'frame locked', tone: 'text-neon', bars: 3 };
       return { label: 'frame waking up', tone: 'text-amber-300', bars: 2 };
     }
@@ -42,7 +43,7 @@ export default function NowPlaying({
     if (d < 80) return { label: 'locked', tone: 'text-neon', bars: 3 };
     if (d < 600) return { label: 'gliding', tone: 'text-amber-300', bars: 2 };
     return { label: 'catching up', tone: 'text-hot', bars: 1 };
-  }, [isYt, player.blocked, ytState, player.drift]);
+  }, [isYt, ytSoundOn, ytState, player.drift]);
 
   if (!track) {
     return (

@@ -8,7 +8,7 @@ import { serverNow } from '@/lib/clock';
  * with the same shared clock. The host's state is the instruction:
  * seek to (positionAtStart + elapsed), play or pause. Late joiners land mid-song.
  */
-export default function YouTubeSync({ videoId, playback, snippetStart, snippetEnd, onEnded, onBlocked, onFrameState, isHost }) {
+export default function YouTubeSync({ videoId, playback, snippetStart, snippetEnd, onEnded, onBlocked, onFrameState, cmdRef, isHost }) {
   const iframeRef = useRef(null);
   const readyRef = useRef(false);
   const pendingRef = useRef(null);
@@ -38,6 +38,9 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
         // roughly a fifth of 240p's bytes and the frame is hidden anyway, so
         // nobody sees the pixels they are paying for.
         post('setPlaybackQuality', ['tiny']);
+        // Browsers allow muted autoplay, so the frame always starts (and stays
+        // in sync) silently; the first tap turns the sound on.
+        post('mute');
         pendingRef.current?.();
         pendingRef.current = null;
       }
@@ -50,6 +53,26 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
     return () => window.removeEventListener('message', onMsg);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // RoomClient calls this inside a real user gesture ("Tap to enable sound" or
+  // the first tap anywhere) — the only moment a browser will let a video frame
+  // make noise. Unmute, seek to the shared clock, and play.
+  useEffect(() => {
+    if (!cmdRef) return;
+    cmdRef.current = () => {
+      post('unMute');
+      const base = playback?.positionAtStart || snippetStart || 0;
+      const target = playback?.isPlaying && playback?.startAtMs
+        ? base + (serverNow() - playback.startAtMs) / 1000
+        : base;
+      post('seekTo', [Math.max(snippetStart || 0, target), true]);
+      post('playVideo');
+    };
+    return () => {
+      cmdRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videoId]);
 
   // append enablejsapi handshake after the iframe mounts
   useEffect(() => {
@@ -105,7 +128,7 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
         <iframe
           ref={iframeRef}
           key={`${videoId}-${snippetStart || 0}-${snippetEnd || 0}`}
-          src={`/api/yt?videoId=${videoId}&origin=${typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''}&start=${Math.max(0, Math.floor(snippetStart || 0))}&end=${Math.max(0, Math.floor(snippetEnd || 0))}`}
+          src={`/api/yt?videoId=${videoId}&origin=${typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''}&start=${Math.max(0, Math.floor(snippetStart || 0))}&end=${Math.max(0, Math.floor(snippetEnd || 0))}&enablejsapi=1`}
           title="YouTube player"
           allow="autoplay; encrypted-media; picture-in-picture"
           allowFullScreen

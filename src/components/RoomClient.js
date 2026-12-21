@@ -24,6 +24,8 @@ export default function RoomClient({ code }) {
   const backend = useMemo(() => getBackend(), []);
 
   const [ytState, setYtState] = useState(null);
+  const [ytSoundOn, setYtSoundOn] = useState(false);
+  const ytCmdRef = useRef(null);
   const [name, setName] = useState('');
   const [needName, setNeedName] = useState(false);
   const [data, setData] = useState(null);
@@ -113,6 +115,27 @@ export default function RoomClient({ code }) {
     if (!tid) return null;
     return queue.find((t) => t.id === tid) || null;
   }, [room?.playback?.trackId, queue]);
+
+  // Each new YouTube track starts muted until someone taps (browser rule).
+  useEffect(() => {
+    setYtSoundOn(false);
+  }, [currentTrack?.id]);
+
+  // Any first tap anywhere arms YouTube sound — browsers demand a real gesture
+  // before a video frame may make noise.
+  useEffect(() => {
+    if (currentTrack?.provider !== 'youtube' || ytSoundOn) return;
+    const onGesture = () => {
+      ytCmdRef.current?.();
+      setYtSoundOn(true);
+    };
+    window.addEventListener('pointerdown', onGesture, { once: true, passive: true });
+    window.addEventListener('keydown', onGesture, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', onGesture);
+      window.removeEventListener('keydown', onGesture);
+    };
+  }, [currentTrack?.id, currentTrack?.provider, ytSoundOn]);
 
   const playback = room?.playback;
 
@@ -443,6 +466,7 @@ export default function RoomClient({ code }) {
             onPrev={() => advance(-1)}
             members={data?.members}
             ytState={ytState}
+            ytSoundOn={ytSoundOn}
             onStartFirst={() => queue[0] && playTrackById(queue[0].id)}
           />
           )}
@@ -456,6 +480,7 @@ export default function RoomClient({ code }) {
               isHost={isHost}
               onEnded={handleEnded}
               onFrameState={setYtState}
+              cmdRef={ytCmdRef}
             />
           )}
 
@@ -626,10 +651,17 @@ export default function RoomClient({ code }) {
 
       <Reactions reactions={data?.reactions} me={me} />
 
-      {/* tap-to-unblock audio */}
-      {player.blocked && (
+      {/* tap-to-unblock audio: the <audio> element for files, the YouTube frame
+          for video tracks — the browser needs one real gesture either way */}
+      {(currentTrack?.provider === 'youtube' ? !ytSoundOn : player.blocked) && (
         <button
-          onClick={player.unlock}
+          onClick={() => {
+            if (currentTrack?.provider === 'youtube') {
+              ytCmdRef.current?.();
+              setYtSoundOn(true);
+            }
+            player.unlock();
+          }}
           className="fixed inset-x-4 bottom-24 z-40 mx-auto flex max-w-sm items-center justify-center gap-2 rounded-2xl border border-neon/40 bg-ink/95 px-4 py-3 text-[13px] font-semibold text-neon shadow-glow backdrop-blur"
         >
           <Play className="h-4 w-4" /> Tap to enable sound
