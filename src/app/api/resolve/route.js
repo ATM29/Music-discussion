@@ -125,13 +125,20 @@ async function archiveResolve(identifier) {
   const res = await fetch(`${ARCHIVE}/metadata/${encodeURIComponent(identifier)}`, { cache: 'no-store' });
   if (!res.ok) return { ok: false, reason: `Archive metadata returned ${res.status}` };
   const data = await res.json();
-  const files = (data.files || []).filter((f) => /\.mp3$/i.test(f.name || ''));
-  if (!files.length) return { ok: false, reason: 'That item has no MP3 files' };
-  // Prefer a derivative that is small enough to stream quickly.
-  const pick =
-    files.find((f) => /vbr mp3/i.test(f.format || '')) ||
-    files.find((f) => /64kbps/i.test(f.format || '')) ||
-    files[0];
+  // Sound quality first: rank every audio derivative by its real bitrate
+  // instead of grabbing the first VBR and falling back to 64 kbps.
+  const audio = (data.files || []).filter((f) => /\.(mp3|m4a|ogg|oga)$/i.test(f.name || ''));
+  if (!audio.length) return { ok: false, reason: 'That item has no audio files' };
+  const kbpsOf = (f) => {
+    const m = `${f.format || ''} ${f.name || ''}`.match(/(\d{2,3})\s*kbps/i);
+    return m ? Number(m[1]) : /vbr/i.test(`${f.format || ''} ${f.name || ''}`) ? 190 : 128;
+  };
+  // MP3/AAC play on every phone in the room; Ogg is invisible to iOS Safari, so
+  // it is only used when nothing else exists. Cap at 320 — above that the only
+  // option is lossless, and FLAC belongs in uploads, not across mobile data.
+  const universal = audio.filter((f) => /\.(mp3|m4a)$/i.test(f.name || ''));
+  const pool = universal.length ? universal : audio;
+  const pick = pool.slice().sort((a, b) => kbpsOf(b) - kbpsOf(a))[0];
   const meta = data.metadata || {};
   return {
     ok: true,
@@ -141,6 +148,7 @@ async function archiveResolve(identifier) {
     artist: Array.isArray(meta.creator) ? meta.creator[0] : meta.creator || '',
     artwork: `${ARCHIVE}/services/img/${identifier}`,
     duration: parseArchiveLength(pick.length),
+    quality: kbpsOf(pick) >= 192 ? `${kbpsOf(pick)} kbps` : null,
     permalink: `${ARCHIVE}/details/${identifier}`,
   };
 }
@@ -411,22 +419,30 @@ async function jamendoSearch(query, limit = 12) {
   }
 
   const results = (data.results || [])
-    .filter((t) => t.audio)
-    .map((t) => ({
-      id: t.id,
-      title: t.name,
-      artist: t.artist_name,
-      album: t.album_name || '',
-      duration: Number(t.duration) || null,
-      artwork: t.album_image || t.image || null,
-      // Jamendo's CDN only allows its own origin, so stream through our proxy.
-      audioUrl: needsProxy(t.audio) ? `/api/audio?u=${encodeURIComponent(t.audio)}` : t.audio,
-      directUrl: t.audio,
-      permalink: t.shareurl || null,
-      source: 'jamendo',
-      license: t.license_ccurl ? t.license_ccurl.replace('http://creativecommons.org/licenses/', 'CC ') : null,
-      preview: false,
-    }))
+    .filter((t) => t.audio || (t.audiodownload_allowed && t.audiodownload))
+    .map((t) => {
+      // Sound quality first: CC tracks that allow download also publish
+      // `audiodownload`, which is the artist's own encode (usually 320 kbps).
+      // The plain `audio` stream is a ~190 kbps transcode — fallback only.
+      const hq = t.audiodownload_allowed && t.audiodownload ? t.audiodownload : null;
+      const best = hq || t.audio;
+      return {
+        id: t.id,
+        title: t.name,
+        artist: t.artist_name,
+        album: t.album_name || '',
+        duration: Number(t.duration) || null,
+        artwork: t.album_image || t.image || null,
+        // Jamendo's CDN only allows its own origin, so stream through our proxy.
+        audioUrl: needsProxy(best) ? `/api/audio?u=${encodeURIComponent(best)}` : best,
+        directUrl: best,
+        quality: hq ? 'best encode' : null,
+        permalink: t.shareurl || null,
+        source: 'jamendo',
+        license: t.license_ccurl ? t.license_ccurl.replace('http://creativecommons.org/licenses/', 'CC ') : null,
+        preview: false,
+      };
+    })
     // Idents and stingers are noise in a listening session.
     .filter((t) => (t.duration || 0) >= 30);
 
@@ -457,36 +473,51 @@ async function searchEverything(query) {
   const empty = { results: [] };
   // Store, Jamendo and Archive answer in ~1-2 s; Openverse and ccMixter are the slow
   // ones, so they are capped and simply contribute nothing if they miss the window.
-  const [itunes, jamendo, openverse, archive, ccmixter] = await Promise.all([
+  const [itunes, jamendo, openverse, archive, ccmixter, youtube] = await Promise.all([
     withTimeout(itunesSearch(query), 9000, empty),
     withTimeout(jamendoSearch(query, 8), 9000, empty),
     withTimeout(openverseSearch(query, 8), 6000, empty),
     withTimeout(archiveSearch(query, 6), 6000, empty),
     withTimeout(ccmixterSearch(query, 6), 6000, empty),
+    // YouTube is the only complete catalogue, so it is always present in the
+    // results — but ranked dead last and honest about its weight.
+    withTimeout(youtubeSearch(query, 6), 7000, empty),
   ]);
 
   const take = (r) => r?.results || [];
+  // Ordered deliberately: full-length catalogues first, then the store previews.
+  // The previews are the only source capped at 30 s, and they used to sit at the
+  // top, so the first rows a host clicked were always the short ones.
   const groups = [
-    { key: 'store', label: 'Store preview · 30 s · ~1 MB', rows: take(itunes) },
     { key: 'jamendo', label: 'Jamendo · full length · audio only', rows: take(jamendo) },
+    { key: 'ccmixter', label: 'ccMixter · full length · CC', rows: take(ccmixter) },
     { key: 'openverse', label: 'Open audio · full length · CC', rows: take(openverse) },
     { key: 'archive', label: 'Archive · full length', rows: take(archive) },
-    { key: 'ccmixter', label: 'ccMixter · full length · CC', rows: take(ccmixter) },
+    { key: 'youtube', label: 'YouTube · full length · video · ~2-4 MB', rows: take(youtube) },
+    { key: 'store', label: 'Store preview · 30 s clip', rows: take(itunes) },
   ];
 
   // De-duplicate on title+artist so the same song does not appear four times.
   const seen = new Set();
   const results = [];
-  for (const g of groups) {
-    for (const r of g.rows) {
-      const norm = `${(r.title || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '')}|${(r.artist || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '')}`;
-      if (seen.has(norm)) continue;
-      seen.add(norm);
-      results.push({ ...r, groupLabel: g.label, group: g.key });
-      if (results.length >= 30) break;
-    }
-    if (results.length >= 30) break;
-  }
+  const add = (r, g) => {
+    if (results.length >= 30) return;
+    const norm = `${(r.title || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '')}|${(r.artist || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '')}`;
+    if (seen.has(norm)) return;
+    seen.add(norm);
+    results.push({
+      ...r,
+      groupLabel: g.label,
+      group: g.key,
+      // Store previews report the full song length but only stream 30 s.
+      playableSeconds: g.key === 'store' ? 30 : (g.key === 'youtube' ? r.seconds : r.duration) || null,
+    });
+  };
+  // First pass: two rows from every non-empty catalogue, so no source — YouTube
+  // included — can be crowded out by the big free catalogues.
+  for (const g of groups) for (const r of g.rows.slice(0, 2)) add(r, g);
+  // Second pass: fill what is left in rank order.
+  for (const g of groups) for (const r of g.rows.slice(2)) add(r, g);
 
   const counts = groups.map((g) => `${g.key}:${g.rows.length}`).join(' ');
   return {
@@ -502,7 +533,7 @@ async function searchEverything(query) {
  * dns.setDefaultResultOrder and hangs on hosts with broken IPv6. This helper
  * talks to them over plain node:https with family:4 instead.
  */
-function getJsonIPv4(url) {
+function getJsonIPv4(url, timeoutMs = 30000) {
   return new Promise((resolve, reject) => {
     const req = https.get(
       url,
@@ -510,9 +541,10 @@ function getJsonIPv4(url) {
         family: 4,
         // ccMixter sends ~23 KB of set-cookie headers; the default 16 KB cap throws.
         maxHeaderSize: 131072,
-        // ccMixter's search usually answers in 1-6 s but occasionally stalls. One
-        // patient attempt beats a retry: a retry doubled the worst case to ~36 s.
-        timeout: 11000,
+        // ccMixter's search usually answers in 1-6 s but has slow days (28 s
+        // measured 2026-12-21) and a load balancer that flaps between 502 and
+        // healthy nodes seconds apart. The caller controls the budget.
+        timeout: timeoutMs,
         headers: {
           'user-agent':
             'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -559,17 +591,38 @@ async function ccmixterSearch(query, limit = 8) {
   const url =
     'https://ccmixter.org/api/query?f=json&limit=' + limit * 2 +
     `&search=${encodeURIComponent(term)}&sort=rank&dataview=links_by`;
-  let data;
+  // Their load balancer flaps: a 502 from one node seconds before another
+  // answers in ~3 s (both measured 2026-12-21). One patient first attempt for
+  // slow-healthy days, one short retry for flapping ones. Bounded: ≤45 s, and
+  // searchEverything still gives up after 6 s regardless.
+  let data = null;
+  let lastErr = null;
   try {
-    data = await getJsonIPv4(url);
+    data = await getJsonIPv4(url, 30000);
   } catch (err) {
-    return { ok: false, results: [], reason: `ccMixter unreachable: ${err.message}` };
+    lastErr = err;
   }
+  if (!data) {
+    try {
+      data = await getJsonIPv4(url, 15000);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (!data) return { ok: false, results: [], reason: `ccMixter unreachable: ${lastErr?.message}` };
 
   const results = [];
   for (const item of data || []) {
     const files = item.files || [];
-    const mp3 = files.find((f) => /\.mp3$/i.test(f.download_url || ''));
+    const kbpsOf = (f) => {
+      const blob = `${f.file_format || ''} ${f.format || ''} ${f.file_name || ''} ${f.download_url || ''}`;
+      const m = blob.match(/(\d{2,3})\s*kbps/i);
+      return m ? Number(m[1]) : /vbr/i.test(blob) ? 190 : 160;
+    };
+    const mp3 = files
+      .filter((f) => /\.mp3$/i.test(f.download_url || ''))
+      .slice()
+      .sort((a, b) => kbpsOf(b) - kbpsOf(a))[0];
     if (!mp3) continue;
     results.push({
       id: String(item.upload_id),

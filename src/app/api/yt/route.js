@@ -46,6 +46,11 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const videoId = (searchParams.get('videoId') || '').replace(/[^A-Za-z0-9_-]/g, '');
   const origin = searchParams.get('origin') || '';
+  // Snippet window: YouTube's embed honours start/end and will not buffer past
+  // `end`, so a 2-minute discussion snippet downloads 2 minutes of media, not
+  // the whole video. vq=tiny floors the rendition at 144p from the first frame.
+  const start = Math.max(0, parseInt(searchParams.get('start') || '0', 10) || 0);
+  const end = Math.max(0, parseInt(searchParams.get('end') || '0', 10) || 0);
 
   if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
     return new NextResponse('bad video id', { status: 400 });
@@ -54,7 +59,9 @@ export async function GET(request) {
   // Your own origin is required by YouTube's embed when the referer is stripped.
   const embedUrl =
     `https://www.youtube.com/embed/${videoId}` +
-    '?enablejsapi=1&controls=0&rel=0&modestbranding=1&playsinline=1' +
+    '?enablejsapi=1&controls=0&rel=0&modestbranding=1&playsinline=1&vq=tiny' +
+    (start ? `&start=${start}` : '') +
+    (end > start ? `&end=${end}` : '') +
     (origin ? `&origin=${encodeURIComponent(origin)}` : '');
 
   const upstream = await fetchText(embedUrl);

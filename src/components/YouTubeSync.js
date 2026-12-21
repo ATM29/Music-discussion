@@ -34,10 +34,10 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
       if (data?.event === 'onReady') {
         readyRef.current = true;
         post('addEventListener', ['onStateChange']);
-        // Data saver: YouTube offers no audio-only embed, but the smallest
-        // rendition (144p) is roughly a tenth of the bytes of 720p and the frame
-        // is hidden anyway, so nobody sees the pixels they are paying for.
-        post('setPlaybackQuality', ['small']);
+        // Data saver: YouTube offers no audio-only embed, but 'tiny' (144p) is
+        // roughly a fifth of 240p's bytes and the frame is hidden anyway, so
+        // nobody sees the pixels they are paying for.
+        post('setPlaybackQuality', ['tiny']);
         pendingRef.current?.();
         pendingRef.current = null;
       }
@@ -62,6 +62,7 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
         : base;
       const t = Math.max(snippetStart || 0, target);
       post('seekTo', [t, true]);
+      post('setPlaybackQuality', ['tiny']);
       if (playback.isPlaying) post('playVideo');
       else post('pauseVideo');
       onBlocked?.(false);
@@ -100,8 +101,8 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
       >
         <iframe
           ref={iframeRef}
-          key={videoId}
-          src={`/api/yt?videoId=${videoId}&origin=${typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''}`}
+          key={`${videoId}-${snippetStart || 0}-${snippetEnd || 0}`}
+          src={`/api/yt?videoId=${videoId}&origin=${typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''}&start=${Math.max(0, Math.floor(snippetStart || 0))}&end=${Math.max(0, Math.floor(snippetEnd || 0))}`}
           title="YouTube player"
           allow="autoplay; encrypted-media; picture-in-picture"
           allowFullScreen

@@ -4,16 +4,16 @@ import { useEffect, useState } from 'react';
 import { Music, Play, X, Search, Check } from './Icons';
 
 /**
- * Free full-length search.
+ * YouTube-only song search.
  *
- * A 30-second preview is the ceiling of what Spotify and Anghami legally publish.
- * This panel gets the *whole* song instead, for free, by searching Audius — an
- * open catalogue of artist-uploaded music that streams full tracks with no DRM
- * and no account. It is indie/remix heavy, so it is a search, not a guarantee.
+ * By request (2026-12-21) the search box searches YouTube and nothing else —
+ * the only catalogue with every song. The room plays a snippet (30s–3m, or the
+ * whole track) through the data-saver player: 144p, windowed to the snippet.
  */
 export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) {
   const [q, setQ] = useState(initialQuery);
-  const [source, setSource] = useState('all');
+  // How long the snippet should run. 'full' plays the whole track.
+  const [snippetLen, setSnippetLen] = useState(2);
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
@@ -30,7 +30,7 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
     const t = setTimeout(async () => {
       try {
         const r = await fetch(
-          `/api/resolve?mode=search&source=${source}&q=${encodeURIComponent(q)}`
+          `/api/resolve?mode=search&source=youtube&q=${encodeURIComponent(q)}`
         ).then((x) => x.json());
         if (!alive) return;
         setResults(r.results || []);
@@ -45,7 +45,7 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
       alive = false;
       clearTimeout(t);
     };
-  }, [q, source]);
+  }, [q]);
 
   return (
     <div className="fixed inset-0 z-[60] grid place-items-center bg-black/80 p-4 backdrop-blur-sm">
@@ -53,44 +53,15 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
         <div className="flex items-center justify-between border-b border-edge/70 px-5 py-3">
           <div>
             <h3 className="flex items-center gap-2 text-sm font-bold">
-              <Music className="h-4 w-4 text-neon" /> Full songs, free
+              <Music className="h-4 w-4 text-neon" /> Search YouTube
             </h3>
             <p className="mt-0.5 text-[11px] text-white/40">
-              Open catalogue · whole track · no account, no 30-second limit
+              Any song · full length · the room hears the snippet you pick
             </p>
           </div>
           <button onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-white/40 hover:text-white">
             <X className="h-4 w-4" />
           </button>
-        </div>
-
-        <div className="px-5 pt-3">
-          <div className="flex flex-wrap gap-1 rounded-lg bg-black/30 p-1">
-            {[
-              ['all', 'All sources', 'one search, every catalogue'],
-              ['jamendo', 'Jamendo', 'full length · audio only'],
-              ['ccmixter', 'ccMixter', 'full length · remixes'],
-              ['itunes', 'Store previews', '30 s · lightest'],
-              ['openverse', 'Open audio', 'full length · CC'],
-              ['archive', 'Archive', 'full length'],
-              ['audius', 'Audius', 'full length'],
-              ['youtube', 'YouTube · data heavy', 'streams video'],
-            ].map(([id, label, hint]) => (
-              <button
-                key={id}
-                onClick={() => {
-                  setSource(id);
-                  setPicked(null);
-                }}
-                className={`flex-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                  source === id ? 'bg-neon/15 text-neon' : 'text-white/45 hover:text-white/70'
-                }`}
-                title={hint}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
         </div>
 
         <div className="px-5 py-3">
@@ -103,6 +74,32 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
               autoFocus
             />
             <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/30" />
+          </div>
+
+          {/* How much of the track the room hears. Without this the snippet is
+              always 2 minutes, which is what made everything feel fixed. */}
+          <div className="mt-2.5 flex items-center gap-1.5">
+            <span className="mr-1 text-[10px] uppercase tracking-wider text-white/35">Snippet</span>
+            {[
+              [0.5, '30s'],
+              [1, '1m'],
+              [2, '2m'],
+              [3, '3m'],
+              [Infinity, 'whole track'],
+            ].map(([v, lbl]) => (
+              <button
+                type="button"
+                key={lbl}
+                onClick={() => setSnippetLen(v)}
+                className={`rounded-md border px-2 py-1 text-[10.5px] font-semibold transition ${
+                  snippetLen === v
+                    ? 'border-neon bg-neon/15 text-neon'
+                    : 'border-edge text-white/55 hover:border-white/25'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -117,7 +114,7 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
             return (
               <button
                 key={r.id}
-                onClick={() => setPicked(r)}
+                onClick={() => setPicked({ ...r, snippetLen })}
                 className={`flex w-full items-center gap-3 border-b border-edge/40 px-4 py-2.5 text-left transition ${
                   isPicked ? 'bg-neon/[0.10]' : 'hover:bg-white/[0.04]'
                 }`}
@@ -133,12 +130,17 @@ export default function FreeAudioSearch({ onPick, onClose, initialQuery = '' }) 
                   <span className="block truncate text-[12.5px] font-semibold text-white/90">{r.title}</span>
                   <span className="block truncate text-[11px] text-white/40">
                     {r.artist}
-                    {r.duration ? ` · ${Math.floor(r.duration / 60)}:${String(r.duration % 60).padStart(2, '0')}` : ''}
+                    {r.playableSeconds && r.playableSeconds < (r.duration || Infinity) ? (
+                      <span className="text-amber-300/80">
+                        {' · '}only {r.playableSeconds}s of {r.duration ? `${Math.floor(r.duration / 60)}:${String(r.duration % 60).padStart(2, '0')}` : 'the song'}
+                      </span>
+                    ) : r.duration ? (
+                      ` · ${Math.floor(r.duration / 60)}:${String(r.duration % 60).padStart(2, '0')}`
+                    ) : ''}
                     {r.origin ? ` · ${r.origin}` : ''}
                     {r.license ? ` · ${r.license}` : ''}
-                    {r.groupLabel ? ` · ${r.groupLabel.split(' · ')[0]}` : ''}
                     {r.seconds ? ` · ${Math.floor(r.seconds / 60)}:${String(r.seconds % 60).padStart(2, '0')}` : ''}
-                    {r.provider === 'youtube' ? ' · full length' : ''}
+                    {r.quality ? <span className="text-neon/80">{' · '}{r.quality}</span> : ''}
                   </span>
                 </span>
                 {isPicked ? (

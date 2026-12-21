@@ -146,12 +146,71 @@ audio only at 128 kbps, so the same two minutes cost roughly a tenth of the data
 | Deezer | — | — | — | **unusable**: 403 to datacenter IPs, even through relays |
 | SoundCloud / Pixabay / FMA | key/dead | — | — | 401, 400, and the FMA API is gone (404) |
 
-### One search, all sources
+### Why everything used to sound like 30 seconds
 
-`GET /api/resolve?mode=search&source=all&q=…` runs **every audio catalogue in parallel**
+Two separate bugs, both now fixed:
+
+1. **The store previews were listed first.** They are the only source capped at 30 s, and
+   they sat at the top of "All sources", so the track most likely to be clicked was
+   always a 30-second clip. Full-length catalogues now come first and previews are last,
+   with an amber "only 30s of 3:08" warning on the row itself.
+2. **The snippet was clipped to the *reported* song length, not the *playable* audio.**
+   A preview row honestly reports the 3:08 song, so the clock promised 3:08 and then
+   stopped at 0:30. Snippets are now clamped to what actually streams.
+
+There is also a **snippet-length picker** in the search dialog — 30s / 1m / 2m / 3m /
+whole track — so the two-minute default is no longer forced. The Add dialog keeps its own
+timer control for pasted links and uploads.
+
+### Sound quality
+
+The player never re-encodes: `/api/audio` passes the source bytes through untouched,
+and the `<audio>` element is not routed through any Web Audio graph, so nothing
+resamples or compresses along the way. Every source now serves the best encode it
+legally offers:
+
+- **Jamendo** — the artist's own download encode whenever the CC licence allows it
+  (the ~190 kbps stream is the fallback). Measured today: 171–195 kbps VBR.
+- **Archive** — every audio derivative is ranked by real bitrate; the old picker
+  literally preferred 64 kbps. VBR/320-class files win now, Ogg is last (iOS
+  Safari cannot play it), FLAC is not pulled across mobile data — lossless belongs
+  in uploads.
+- **ccMixter** — best encode among the offered files.
+- **Store previews** — 256 kbps AAC (Apple's own encode).
+- **YouTube** — AAC/Opus ~128 kbps, the ceiling for all viewers.
+- **Uploads** — byte-for-byte what you give us: FLAC and 320 kbps play as-is.
+
+### Keeping YouTube small
+
+YouTube is the only complete catalogue, so it stays — but every legal byte-saver is on:
+
+1. **The stream is windowed.** The embed URL carries `start`/`end` for the snippet, and
+   YouTube's player does not buffer past `end`. A 2-minute discussion snippet downloads
+   2 minutes of media, never the whole video.
+2. **The rendition is floored at 144p** (`vq=tiny` + `setPlaybackQuality('tiny')`,
+   re-asserted on every play). The frame is 1 px tall and hidden — nobody sees the pixels.
+3. The embed shell is stripped of ad/tracking scripts and image preloads by `/api/yt`,
+   and the player script is browser-cached after the first video.
+
+Realistic cost: **~2–4 MB per 2-minute listen** (144p video + audio is ~120–200 kbps),
+plus a ~1 MB player shell that caches. A 30-second snippet is well under 1 MB. Verify in
+DevTools → Network when you test in a real room — YouTube bot-walls datacenter IPs, so it
+cannot be measured from a CI box.
+
+The theoretical floor — audio-only streams, ~0.5–1 MB per 2 minutes — requires extracting
+stream URLs from YouTube's player, i.e. scraping. That line is not crossed.
+
+### Search is YouTube-only (by request)
+
+Since 2026-12-21 the search dialog searches **YouTube and nothing else** — one box, no
+source tabs. YouTube is the only catalogue with every song, and the data-saver player
+(windowed, 144p) keeps the cost at roughly 2–4 MB per 2-minute snippet. The snippet
+picker (30s / 1m / 2m / 3m / whole track) is still there.
+
+The multi-catalogue search still exists behind the API — `GET /api/resolve?mode=search&source=all&q=…`
+runs **every audio catalogue in parallel**
 (iTunes store, Jamendo, Openverse, Archive), merges and de-duplicates the results, and tags
-each row with where it came from and what it costs. This is the default tab: type a song,
-get everything that can legally play it.
+each row with where it came from and what it costs — the dialog just no longer surfaces it.
 
 Store search now spans **11 regions** — `us, gb, eg, sa, ae, fr, es, mx, br, de, tr` — so
 English, French, Spanish, Arabic and Portuguese material all resolve from one query.

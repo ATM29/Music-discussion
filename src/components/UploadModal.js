@@ -146,8 +146,10 @@ export default function UploadModal({ onClose, onAddFile, onAddLink, uploading, 
         title: (preview.title || title || enriched.title || 'Untitled').trim(),
         artist: (preview.artist || artist || '').trim(),
         start: 0,
-        end: preview.duration || minutes * 60,
-        duration: preview.duration || minutes * 60,
+        // A store preview is only ever 30 s of audio. Clamp the snippet to what
+        // actually streams so the clock cannot promise 3:08 and stop at 0:30.
+        end: Math.min(preview.duration || 30, 30),
+        duration: Math.min(preview.duration || 30, 30),
       });
       return;
     }
@@ -182,17 +184,42 @@ export default function UploadModal({ onClose, onAddFile, onAddLink, uploading, 
           onClose={() => setShowFree(false)}
           onPick={async (r) => {
             setShowFree(false);
+            if (r.needsYoutube || r.source === 'youtube') {
+              // Honour the snippet picker: 30s/1m/2m/3m, or 0 = play the whole
+              // video (end:0 falls back to the real duration in the player).
+              const secs = r.snippetLen === Infinity ? 0 : (r.snippetLen || 2) * 60;
+              await onAddLink({
+                provider: 'youtube',
+                src: r.src,
+                youtubeId: r.videoId,
+                externalUrl: r.externalUrl,
+                artwork: r.artwork || null,
+                providerName: 'youtube',
+                title: r.title,
+                artist: '',
+                start: 0,
+                end: secs ? Math.min(r.seconds || secs, secs) : 0,
+                duration: r.seconds || 0,
+              });
+              onClose();
+              return;
+            }
+            // `playableSeconds` is 30 for store previews and the real length for
+            // the open catalogues, so the snippet never overruns the audio.
+            const playable = r.playableSeconds || r.duration || 120;
+            // The searcher can pick 30s / 1m / 2m / 3m / whole track.
+            const chosen = r.snippetLen === Infinity ? playable : (r.snippetLen || 2) * 60;
             await onAddLink({
               provider: 'file',
               src: r.audioUrl,
               externalUrl: r.permalink || null,
               artwork: r.artwork || null,
-              providerName: 'audius',
+              providerName: r.source || 'audius',
               title: r.title,
               artist: r.artist || '',
               start: 0,
-              end: Math.min(r.duration || 120, 120),
-              duration: r.duration || 120,
+              end: Math.min(playable, chosen),
+              duration: playable,
             });
             onClose();
           }}
@@ -343,7 +370,7 @@ export default function UploadModal({ onClose, onAddFile, onAddLink, uploading, 
                   className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-edge/70 bg-black/25 px-3 py-2 text-[11px] font-semibold text-white/60 transition hover:border-neon/50 hover:text-neon"
                 >
                   <Search className="h-3 w-3" />
-                  {hasPreview ? 'Only 30 seconds — find the full song instead' : 'Find the full song, free'}
+                  {hasPreview ? 'Only 30 seconds — search YouTube instead' : 'Search YouTube, free'}
                 </button>
               )}
             </div>
