@@ -363,7 +363,7 @@ async function youtubeSearch(query, limit = 8) {
     results.push({
       id: videoId,
       title,
-      artist: '',
+      artist,
       videoId,
       seconds,
       src: `https://www.youtube.com/embed/${videoId}?enablejsapi=1&controls=0&rel=0&modestbranding=1&playsinline=1`,

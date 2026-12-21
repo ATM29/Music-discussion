@@ -14,6 +14,7 @@ export default function NowPlaying({
   onNext,
   onPrev,
   driftLabel,
+  ytState,
   members,
   onStartFirst,
 }) {
@@ -29,11 +30,19 @@ export default function NowPlaying({
   const pct = length ? Math.min(100, (elapsed / length) * 100) : 0;
 
   const driftQuality = useMemo(() => {
+    // For YouTube tracks the hidden <audio> element is empty, so player.drift
+    // would report fiction (a scary negative number). Report the frame's own
+    // state instead: it re-seeks to the shared clock every few seconds.
+    if (isYt) {
+      if (player.blocked) return { label: 'tap to enable sound', tone: 'text-amber-300', bars: 1 };
+      if (ytState === 1) return { label: 'frame locked', tone: 'text-neon', bars: 3 };
+      return { label: 'frame waking up', tone: 'text-amber-300', bars: 2 };
+    }
     const d = Math.abs(player.drift || 0);
     if (d < 80) return { label: 'locked', tone: 'text-neon', bars: 3 };
     if (d < 600) return { label: 'gliding', tone: 'text-amber-300', bars: 2 };
     return { label: 'catching up', tone: 'text-hot', bars: 1 };
-  }, [player.drift]);
+  }, [isYt, player.blocked, ytState, player.drift]);
 
   if (!track) {
     return (
@@ -118,7 +127,8 @@ export default function NowPlaying({
                 <span />
                 <span />
               </span>
-              {driftQuality.label} · {Math.round(player.drift || 0)} ms
+              {driftQuality.label}
+              {!isYt ? ` · ${Math.round(player.drift || 0)} ms` : ''}
             </span>
           </div>
 

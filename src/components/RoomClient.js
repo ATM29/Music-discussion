@@ -23,6 +23,7 @@ export default function RoomClient({ code }) {
   const id = (code || '').toUpperCase();
   const backend = useMemo(() => getBackend(), []);
 
+  const [ytState, setYtState] = useState(null);
   const [name, setName] = useState('');
   const [needName, setNeedName] = useState(false);
   const [data, setData] = useState(null);
@@ -441,6 +442,7 @@ export default function RoomClient({ code }) {
             onNext={() => advance(1)}
             onPrev={() => advance(-1)}
             members={data?.members}
+            ytState={ytState}
             onStartFirst={() => queue[0] && playTrackById(queue[0].id)}
           />
           )}
@@ -453,6 +455,7 @@ export default function RoomClient({ code }) {
               snippetEnd={currentTrack.end || 0}
               isHost={isHost}
               onEnded={handleEnded}
+              onFrameState={setYtState}
             />
           )}
 

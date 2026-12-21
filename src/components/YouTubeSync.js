@@ -8,7 +8,7 @@ import { serverNow } from '@/lib/clock';
  * with the same shared clock. The host's state is the instruction:
  * seek to (positionAtStart + elapsed), play or pause. Late joiners land mid-song.
  */
-export default function YouTubeSync({ videoId, playback, snippetStart, snippetEnd, onEnded, onBlocked, isHost }) {
+export default function YouTubeSync({ videoId, playback, snippetStart, snippetEnd, onEnded, onBlocked, onFrameState, isHost }) {
   const iframeRef = useRef(null);
   const readyRef = useRef(false);
   const pendingRef = useRef(null);
@@ -41,7 +41,10 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
         pendingRef.current?.();
         pendingRef.current = null;
       }
-      if (data?.event === 'onStateChange' && data.info === 0) onEnded?.();
+      if (data?.event === 'onStateChange') {
+        onFrameState?.(data.info);
+        if (data.info === 0) onEnded?.();
+      }
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);

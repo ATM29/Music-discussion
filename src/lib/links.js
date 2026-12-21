@@ -134,6 +134,29 @@ export function parseLink(input) {
 export async function enrichLink(parsed) {
   if (!parsed) return parsed;
 
+  if (parsed.provider === 'youtube') {
+    // YouTube's official oEmbed: title, channel name, thumbnail — no API key.
+    try {
+      const res = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${parsed.youtubeId}`)}&format=json`,
+        { cache: 'force-cache' }
+      );
+      if (res.ok) {
+        const d = await res.json();
+        return {
+          ...parsed,
+          title: (d.title || '').trim() || parsed.kindLabel,
+          artist: (d.author_name || '').trim(),
+          artwork: d.thumbnail_url || null,
+          providerName: 'YouTube',
+        };
+      }
+    } catch {
+      /* fall back to the raw parse */
+    }
+    return { ...parsed, providerName: 'YouTube' };
+  }
+
   if (parsed.provider === 'spotify') {
     try {
       const res = await fetch(
