@@ -189,8 +189,11 @@ YouTube is the only complete catalogue, so it stays — but every legal byte-sav
    2 minutes of media, never the whole video.
 2. **The rendition is floored at 144p** (`vq=tiny` + `setPlaybackQuality('tiny')`,
    re-asserted on every play). The frame is 1 px tall and hidden — nobody sees the pixels.
-3. The embed shell is stripped of ad/tracking scripts and image preloads by `/api/yt`,
-   and the player script is browser-cached after the first video.
+3. The player is **YouTube's own embed page** (fetched straight from youtube.com).
+   A rehosted copy of it — served from our origin with a `<base>` tag — was tried
+   and is broken: its startup fetches become cross-origin and every browser blocks
+   them, so the frame never plays. The player script is browser-cached after the
+   first video either way.
 
 Realistic cost: **~2–4 MB per 2-minute listen** (144p video + audio is ~120–200 kbps),
 plus a ~1 MB player shell that caches. A 30-second snippet is well under 1 MB. Verify in
