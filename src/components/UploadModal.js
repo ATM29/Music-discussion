@@ -317,6 +317,14 @@ export default function UploadModal({ onClose, onAddFile, onAddLink, uploading, 
                   <Icon className="h-4 w-4" />
                 </span>
               </div>
+              <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-white/45">
+                <span aria-hidden>📶</span>
+                <span>
+                  <span className="font-semibold text-amber-300">Data hint:</span> YouTube links are the
+                  heaviest — YouTube picks its own quality (often 5–15 MB per 2-minute listen on fast
+                  connections). A Spotify link uses ~0.4 MB; Anghami plays in its own app.
+                </span>
+              </p>
 
               {detected && meta ? (
                 <div className="mt-2 rounded-lg border border-edge/70 bg-black/30 px-3 py-2">

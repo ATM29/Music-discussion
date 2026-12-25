@@ -236,7 +236,7 @@ export default function YouTubeSync({ videoId, playback, snippetStart, snippetEn
         />
       </div>
       <div className="flex items-center justify-between border-t border-edge/70 bg-panel/60 px-3 py-2 text-[10px] uppercase tracking-widest text-white/45">
-        <span>YouTube · synced · audio only</span>
+        <span>YouTube · synced · audio only · data-heavy</span>
         <span>{isHost ? 'you are driving' : 'following host'}</span>
       </div>
     </div>
