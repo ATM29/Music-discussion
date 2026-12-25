@@ -145,7 +145,7 @@ export default function NowPlaying({
           <div className="mt-4">
             <div className="relative h-2 w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-neon to-white/80"
+                className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-neon via-aqua to-hot transition-[width] duration-500 ease-out"
                 style={{ width: `${pct}%` }}
               />
             </div>
@@ -175,7 +175,7 @@ export default function NowPlaying({
                   <SkipBack className="h-4 w-4" />
                 </button>
                 <button
-                  className="grid h-12 w-12 place-items-center rounded-full bg-neon text-ink shadow-glow transition hover:brightness-110 active:scale-95 disabled:opacity-40"
+                  className="grid h-12 w-12 place-items-center rounded-full bg-gradient-to-br from-neon via-aqua to-grape text-ink shadow-glow transition-all duration-300 hover:scale-110 hover:brightness-110 active:scale-95 disabled:opacity-40"
                   onClick={playback?.isPlaying ? player.pause : player.play}
                   aria-label={playback?.isPlaying ? 'Pause for everyone' : 'Play for everyone'}
                 >

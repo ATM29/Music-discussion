@@ -1,7 +1,7 @@
 import RoomClient from '@/components/RoomClient';
 
 export const metadata = {
-  title: 'In the room — Listening Room',
+  title: 'In the room — Wanna listen to some tunes?',
 };
 
 export default function RoomPage({ params }) {

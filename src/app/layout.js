@@ -1,13 +1,13 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'Listening Room — listen together, live',
+  title: 'Wanna listen to some tunes?',
   description:
-    'A shared listening room for music discussions. The host drops the needle, everyone hears the same 2-minute snippet at the same moment.',
-  applicationName: 'Listening Room',
+    'A shared room for music discussions. The host drops the needle, everyone hears the same 2-minute snippet at the same moment.',
+  applicationName: 'Wanna listen to some tunes?',
   openGraph: {
-    title: 'Listening Room',
-    description: 'Same song, same second. A live listening room for music discussions.',
+    title: 'Wanna listen to some tunes?',
+    description: 'Same song, same second. A live room for music discussions.',
     type: 'website',
   },
 };
@@ -17,7 +17,7 @@ export const viewport = {
   initialScale: 1,
   maximumScale: 1,
   viewportFit: 'cover',
-  themeColor: '#08070c',
+  themeColor: '#0a0612',
 };
 
 export default function RootLayout({ children }) {

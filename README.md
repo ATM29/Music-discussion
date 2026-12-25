@@ -1,4 +1,4 @@
-# Listening Room
+# Wanna listen to some tunes?
 
 A synchronised listening room for music discussion events. The host drops the needle,
 every guest hears the **same two-minute snippet at the same moment**, and the clock is

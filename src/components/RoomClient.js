@@ -315,7 +315,7 @@ export default function RoomClient({ code }) {
     };
     if (navigator.share) {
       navigator
-        .share({ title: room?.name || 'Listening Room', text: `Join my listening room: code ${id}`, url })
+        .share({ title: room?.name || 'Wanna listen to some tunes?', text: `Wanna listen to some tunes? Join my room: code ${id}`, url })
         .then(done)
         .catch(() => {
           navigator.clipboard?.writeText(url).then(done);
@@ -382,7 +382,7 @@ export default function RoomClient({ code }) {
         <div className="mx-auto flex max-w-[1400px] items-center gap-3 px-4 py-3">
           <button
             onClick={() => router.push('/')}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-neon text-ink shadow-glow"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-neon via-aqua to-grape text-ink shadow-glow transition-transform duration-500 hover:rotate-[20deg]"
             aria-label="Home"
           >
             <Music className="h-4 w-4" />
@@ -642,7 +642,7 @@ export default function RoomClient({ code }) {
       {isHost && (
         <button
           onClick={() => setModal(true)}
-          className="fixed bottom-5 right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-neon text-ink shadow-glow transition hover:brightness-110 active:scale-95"
+          className="fixed bottom-5 right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br from-neon via-aqua to-grape text-ink shadow-glow transition-all duration-300 hover:scale-110 hover:brightness-110 active:scale-95"
           aria-label="Add a song"
         >
           <Play className="h-5 w-5" />
@@ -662,7 +662,7 @@ export default function RoomClient({ code }) {
             }
             player.unlock();
           }}
-          className="fixed inset-x-4 bottom-24 z-40 mx-auto flex max-w-sm items-center justify-center gap-2 rounded-2xl border border-neon/40 bg-ink/95 px-4 py-3 text-[13px] font-semibold text-neon shadow-glow backdrop-blur"
+          className="fixed inset-x-4 bottom-24 z-40 mx-auto flex max-w-sm animate-pop-in items-center justify-center gap-2 rounded-2xl border border-aqua/40 bg-ink/95 px-4 py-3 text-[13px] font-semibold text-aqua shadow-glow backdrop-blur"
         >
           <Play className="h-4 w-4" /> Tap to enable sound
         </button>
@@ -701,7 +701,7 @@ export default function RoomClient({ code }) {
       )}
 
       {/* the single audio element every guest syncs */}
-      <audio ref={player.setAudioNode} preload="auto" playsInline crossOrigin="anonymous" className="hidden" />
+      <audio ref={player.setAudioNode} preload="metadata" playsInline crossOrigin="anonymous" className="hidden" />
     </div>
   );
 }

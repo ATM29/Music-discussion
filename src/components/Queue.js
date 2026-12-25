@@ -35,13 +35,13 @@ export default function Queue({ queue, currentId, isHost, onPlay, onRemove, onAd
             return (
               <li
                 key={t.id}
-                className={`group flex items-center gap-3 px-3 py-2.5 transition ${
-                  active ? 'bg-neon/[0.07]' : 'hover:bg-white/[0.03]'
+                className={`group flex slide-in items-center gap-3 px-3 py-2.5 transition-all duration-300 ${
+                  active ? 'bg-gradient-to-r from-neon/[0.12] to-transparent' : 'hover:bg-white/[0.05] hover:pl-4'
                 }`}
               >
                 <span
-                  className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[11px] font-bold ${
-                    active ? 'bg-neon text-ink' : 'bg-white/[0.06] text-white/50'
+                  className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[11px] font-bold transition-all duration-300 ${
+                    active ? 'bg-gradient-to-br from-neon to-aqua text-ink shadow-glow' : 'bg-white/[0.06] text-white/50 group-hover:bg-white/[0.12]'
                   }`}
                 >
                   {active ? (
